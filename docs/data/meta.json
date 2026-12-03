@@ -1,0 +1,1 @@
+{"updated":"2026-12-04 04:50","sample":true,"source":"サンプル（架空のデータ）","bench":{"code":"1306","price":4673.5},"counts":{"universe":160,"priced":160,"liquid":53,"checked":53,"pool":21},"rules":{"min_price":100,"min_turnover":100000000.0,"min_cagr":0.1}}
