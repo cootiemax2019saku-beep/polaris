@@ -26,6 +26,8 @@ jobs:
       - name: テスト
         run: pip install pytest && python -m pytest -q tests
       - name: データ取得と点数づけ
+        env:
+          POLARIS_FUND_LIMIT: "600"
         run: python pipeline/run.py
       - name: 結果を保存
         run: |
