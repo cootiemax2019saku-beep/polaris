@@ -109,7 +109,8 @@ def main(fake=False):
         hist.append({"month": month, "date": today, "bench": bench,
                      "picks": [{"code": p["code"], "name": p["name"], "price": p["price"]}
                                for p in S.top_picks(pool, "growth", 5)]})
-    dump(OUT / "history.json", hist[-36:])
+    if not fake:
+        dump(OUT / "history.json", hist[-36:])
 
     dump(OUT / "meta.json", {
         "updated": now.strftime("%Y-%m-%d %H:%M"), "sample": bool(fake), "source": src.name,
