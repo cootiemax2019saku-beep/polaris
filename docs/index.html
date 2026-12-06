@@ -78,9 +78,9 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 "use strict";
 // ================= 保存（この端末の中だけ。外には送りません） =================
 const KEY = "polaris.v1";
-let S = { tab: "pick", budget: 30000, type: "growth", n: 5, avoid: [], prime: false, skipHeld: true, watch: [], hold: [], open: {} };
+let S = { tab: "pick", budget: 30000, type: "growth", n: 5, want: [], prime: false, skipHeld: true, watch: [], hold: [], open: {} };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
-S.open = { more: !!S.open?.more };
+S.open = { more: !!S.open?.more }; delete S.avoid; if (!Array.isArray(S.want)) S.want = [];
 const save = () => { try { const { open, ...keep } = S; localStorage.setItem(KEY, JSON.stringify(keep)); } catch (e) {} };
 
 // ================= データ =================
@@ -105,13 +105,15 @@ const BUDGETS = [10000, 30000, 50000, 100000, 300000];
 const total = (p, type) => { const w = TYPES[type].w; return Math.round((p.g * w[0] + p.s * w[1] + p.v * w[2] + p.m * w[3]) / 100); };
 const capOf = () => S.budget / (S.n * 2);
 function eligible() {
-  const held = new Set(S.skipHeld ? S.hold.map(x => x.code) : []), avoid = new Set(S.avoid);
-  return D.pool.filter(p => p.price <= capOf() && !avoid.has(p.sector) && !held.has(p.code) && (!S.prime || p.market === "プライム"));
+  const held = new Set(S.skipHeld ? S.hold.map(x => x.code) : []), want = new Set(S.want);
+  return D.pool.filter(p => p.price <= capOf() && (!want.size || want.has(p.sector)) && !held.has(p.code) && (!S.prime || p.market === "プライム"));
 }
 function picks() {
-  const seen = new Set(), out = [];
+  const seen = new Map(), out = [];
+  // 業種をしぼった時は、同じ業種から複数社を選べるようにする（それ以外は1業種1社）
+  const maxPer = S.want.length ? Math.ceil(S.n / S.want.length) : 1;
   const sorted = eligible().map(p => ({ ...p, score: total(p, S.type) })).sort((a, b) => b.score - a.score);
-  for (const p of sorted) { if (seen.has(p.sector)) continue; seen.add(p.sector); out.push(p); if (out.length === S.n) break; }
+  for (const p of sorted) { const k = seen.get(p.sector) || 0; if (k >= maxPer) continue; seen.set(p.sector, k + 1); out.push(p); if (out.length === S.n) break; }
   const each = S.budget / S.n;
   return out.map(p => { const shares = Math.max(1, Math.floor(each / p.price)); return { ...p, shares, cost: shares * p.price }; });
 }
@@ -139,16 +141,17 @@ const sugg = (list, act) => list.length ? `<div class="sugg card" style="padding
 function viewPick() {
   const list = picks(), cap = capOf(), T = TYPES[S.type], m = D.meta, c = m.counts;
   const secs = [...new Set(D.pool.map(p => p.sector))].sort((a, b) => a.localeCompare(b, "ja"));
-  const extra = [S.n + "社に分散", S.avoid.length ? S.avoid.length + "業種を除外" : "", S.prime ? "プライムのみ" : "", S.skipHeld && S.hold.length ? "持ち株を除外" : ""].filter(Boolean).join("・");
+  const extra = [S.n + "社に分散", S.want.length ? (S.want.length <= 2 ? S.want.join("・") : S.want.length + "業種") + "から選ぶ" : "", S.prime ? "プライムのみ" : "", S.skipHeld && S.hold.length ? "持ち株を除外" : ""].filter(Boolean).join("・");
   let h = `<div class="card"><h2>質問1：いくらから始めますか？</h2><div class="row wrap">${BUDGETS.map(b => `<button class="chip ${b === S.budget ? "on" : ""}" data-act="budget" data-v="${b}">${man(b)}</button>`).join("")}</div>
   <h2 style="margin-top:14px">質問2：どんな増やし方が好みですか？</h2><div class="row wrap">${Object.entries(TYPES).map(([k, t]) => `<button class="chip grow ${k === S.type ? "on" : ""}" data-act="type" data-v="${k}" style="text-align:left;padding:6px 12px">${t.label}<small>${t.desc}</small></button>`).join("")}</div>
   <details style="margin-top:12px;border-top:1px solid var(--line);padding-top:4px" ${S.open.more ? "open" : ""}><summary data-act="more">もっと好みを伝える<span class="sub" style="font-weight:400;margin-left:8px">${esc(extra)}</span></summary>
     <h2 style="margin-top:6px">質問3：何社に分けて買いますか？</h2><div class="row wrap">${[[3, "少なめ・管理がラク"], [5, "おすすめ"], [7, "多め・値動きおだやか"]].map(([n, d]) => `<button class="chip grow ${n === S.n ? "on" : ""}" data-act="n" data-v="${n}" style="text-align:left;padding:6px 12px">${n}社<small>${d}</small></button>`).join("")}</div>
-    <h2 style="margin-top:14px">質問4：避けたい業種はありますか？</h2><div class="sub" style="margin-bottom:6px">押した業種は候補から外れます（もう一度押すと戻ります）</div><div class="row wrap" style="gap:6px">${secs.map(sc => { const on = S.avoid.includes(sc); return `<button class="chip ${on ? "on" : ""}" data-act="avoid" data-v="${esc(sc)}" style="min-height:40px;font-size:13px;padding:0 10px">${on ? "✕ " : ""}${esc(sc)}</button>`; }).join("")}</div>
+    <h2 style="margin-top:14px">質問4：選びたい業種はありますか？</h2><div class="sub" style="margin-bottom:6px">押した業種の中からだけ選びます（いくつでも・もう一度押すと外れます）。何も押さなければ、すべての業種から選びます。</div><div class="row wrap" style="gap:6px">${secs.map(sc => { const on = S.want.includes(sc), n = D.pool.filter(p => p.sector === sc).length; return `<button class="chip ${on ? "on" : ""}" data-act="want" data-v="${esc(sc)}" aria-pressed="${on}" style="min-height:40px;font-size:13px;padding:0 10px">${on ? "✓ " : ""}${esc(sc)} <span style="font-weight:400;color:var(--sub)">${n}</span></button>`; }).join("")}</div>
+    ${S.want.length ? `<div class="sub" style="margin-top:6px">選んだ業種：${S.want.map(esc).join("、")}。業種が少ないときは、同じ業種から複数社を選びます。</div>` : ""}
     <h2 style="margin-top:14px">質問5：その他</h2>
     <button class="chip" data-act="prime" aria-pressed="${S.prime}" style="width:100%;text-align:left;margin-bottom:6px;${S.prime ? "border-color:var(--blue);background:var(--blue-bg)" : ""}">${S.prime ? "✓ " : ""}大きな会社（東証プライム）だけにする<small>値動きがおだやかになりやすい代わりに、候補は減ります</small></button>
     <button class="chip" data-act="skipheld" aria-pressed="${S.skipHeld}" style="width:100%;text-align:left;${S.skipHeld ? "border-color:var(--blue);background:var(--blue-bg)" : ""}">${S.skipHeld ? "✓ " : ""}もう持っている株は候補から外す<small>「持ち株」に登録した会社を外して、新しい会社を探します</small></button>
-    ${S.avoid.length || S.prime || S.n !== 5 || !S.skipHeld ? `<button class="link" data-act="reset">質問3〜5を最初の状態に戻す</button>` : ""}
+    ${S.want.length || S.prime || S.n !== 5 || !S.skipHeld ? `<button class="link" data-act="reset">質問3〜5を最初の状態に戻す</button>` : ""}
   </details>
   <div class="sub" style="margin-top:10px">1株から買える「単元未満株」を使い、自分のお金の範囲で買う「現物取引」が前提です。</div></div>`;
   if (!list.length) return h + `<div class="card">この条件（1株 ${yen(cap)}円以下${extra ? "・" + esc(extra) : ""}）に合う会社が、今は見つかりません。予算を上げる、分ける社数を減らす、外す条件をゆるめる、のどれかを試してください。${c.checked < c.liquid ? `<div class="sub">決算のチェックは ${c.checked}/${c.liquid} 社まで完了。毎日少しずつ進みます。</div>` : ""}</div>`;
@@ -178,7 +181,7 @@ function viewPick() {
     <div><b>② 決算をチェックした会社：${c.checked.toLocaleString()}社</b><span class="sub">${c.checked < c.liquid ? "毎日少しずつ進めています。全社そろうまで数日かかります。" : "全社チェック済み"}</span></div>
     <div><b>③ 危ない会社を外し、本物の成長だけ残す：${c.pool.toLocaleString()}社</b><span class="sub">赤字・借金が多い・現金が入ってきていない会社を除外。売上が続けて年${m.rules.min_cagr * 100}%以上伸び、利益も増えている会社だけ</span></div>
     <div><b>④ 予算に合う会社</b><span class="sub">1株が「予算÷社数」の半分以下（今は${yen(cap)}円以下）。${S.n}社に分けても各2株以上持てます</span></div>
-    <div><b>⑤ 質問3〜5の条件で絞る → 4つの観点で100点満点 → 業種が重ならない上位${S.n}社</b></div>
+    <div><b>⑤ 質問3〜5の条件で絞る → 4つの観点で100点満点 → 業種が重ならない上位${S.n}社（業種をしぼった時は同じ業種から複数社）</b></div>
     ${AXES.map(([k, label, d], i) => `<div><div class="row" style="justify-content:space-between"><b>${label}</b><b class="mono" style="color:var(--blue)">${T.w[i]}点</b></div><span class="sub">${d}</span></div>`).join("")}
   </div></details></div>`;
   h += viewHistory();
@@ -279,10 +282,10 @@ document.addEventListener("click", async (e) => {
   else if (a === "type") S.type = b.dataset.v;
   else if (a === "more") { e.preventDefault(); S.open.more = !S.open.more; }
   else if (a === "n") S.n = +b.dataset.v;
-  else if (a === "avoid") { const v = b.dataset.v; S.avoid = S.avoid.includes(v) ? S.avoid.filter(x => x !== v) : [...S.avoid, v]; }
+  else if (a === "want") { const v = b.dataset.v; S.want = S.want.includes(v) ? S.want.filter(x => x !== v) : [...S.want, v]; }
   else if (a === "prime") S.prime = !S.prime;
   else if (a === "skipheld") S.skipHeld = !S.skipHeld;
-  else if (a === "reset") { S.n = 5; S.avoid = []; S.prime = false; S.skipHeld = true; }
+  else if (a === "reset") { S.n = 5; S.want = []; S.prime = false; S.skipHeld = true; }
   else if (a === "open") S.open[b.dataset.k] = !S.open[b.dataset.k];
   else if (a === "copy") { try { await navigator.clipboard.writeText(code); toast(code + " をコピーしました"); } catch (err) { toast("コピーできませんでした。番号は " + code + " です"); } return; }
   else if (a === "watchset") { const add = picks().map(p => p.code).filter(c => !S.watch.includes(c)); S.watch.push(...add); S.tab = "watch"; toast(add.length ? add.length + "銘柄を追加しました" : "すでに入っています"); window.scrollTo(0, 0); }
