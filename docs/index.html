@@ -142,7 +142,8 @@ function viewPick() {
   const list = picks(), cap = capOf(), T = TYPES[S.type], m = D.meta, c = m.counts;
   const secs = [...new Set(D.pool.map(p => p.sector))].sort((a, b) => a.localeCompare(b, "ja"));
   const extra = [S.n + "社に分散", S.want.length ? (S.want.length <= 2 ? S.want.join("・") : S.want.length + "業種") + "から選ぶ" : "", S.prime ? "プライムのみ" : "", S.skipHeld && S.hold.length ? "持ち株を除外" : ""].filter(Boolean).join("・");
-  let h = `<div class="card"><h2>質問1：いくらから始めますか？</h2><div class="row wrap">${BUDGETS.map(b => `<button class="chip ${b === S.budget ? "on" : ""}" data-act="budget" data-v="${b}">${man(b)}</button>`).join("")}</div>
+  let h = `<div class="card"><button class="btn big" data-act="refresh" ${loading ? "disabled" : ""}>${loading ? "取得中…" : "最新データを取得"}</button><div class="sub" style="margin-top:8px;text-align:center">データは平日の毎朝、自動で更新されます。最終更新：${esc(D.meta.updated)}</div></div>`;
+  h += `<div class="card"><h2>質問1：いくらから始めますか？</h2><div class="row wrap">${BUDGETS.map(b => `<button class="chip ${b === S.budget ? "on" : ""}" data-act="budget" data-v="${b}">${man(b)}</button>`).join("")}</div>
   <h2 style="margin-top:14px">質問2：どんな増やし方が好みですか？</h2><div class="row wrap">${Object.entries(TYPES).map(([k, t]) => `<button class="chip grow ${k === S.type ? "on" : ""}" data-act="type" data-v="${k}" style="text-align:left;padding:6px 12px">${t.label}<small>${t.desc}</small></button>`).join("")}</div>
   <details style="margin-top:12px;border-top:1px solid var(--line);padding-top:4px" ${S.open.more ? "open" : ""}><summary data-act="more">もっと好みを伝える<span class="sub" style="font-weight:400;margin-left:8px">${esc(extra)}</span></summary>
     <h2 style="margin-top:6px">質問3：何社に分けて買いますか？</h2><div class="row wrap">${[[3, "少なめ・管理がラク"], [5, "おすすめ"], [7, "多め・値動きおだやか"]].map(([n, d]) => `<button class="chip grow ${n === S.n ? "on" : ""}" data-act="n" data-v="${n}" style="text-align:left;padding:6px 12px">${n}社<small>${d}</small></button>`).join("")}</div>
@@ -204,7 +205,7 @@ let wq = "";
 function viewWatch() {
   const items = S.watch.map(c => D.Q.get(c)).filter(Boolean), gone = S.watch.filter(c => !D.Q.has(c));
   const n = [0, 0, 0]; items.forEach(q => n[q.buy >= 70 ? 0 : q.buy >= 50 ? 1 : 2]++);
-  let h = `<div class="card"><button class="btn big" data-act="refresh" ${loading ? "disabled" : ""}>${loading ? "取得中…" : "最新データを取得"}</button><div class="sub" style="margin-top:8px;text-align:center">データは平日の毎朝、自動で更新されます。最終更新：${esc(D.meta.updated)}</div></div>`;
+  let h = "";
   if (items.length) h += `<div class="dark"><div class="sub">今日のまとめ</div><div style="font-size:18px;font-weight:700">${n[0] ? `見張っている${items.length}銘柄のうち、買いどきは${n[0]}つです` : `今日は買いどきの銘柄はありません`}</div><div class="row" style="margin-top:8px">${[["買いどき", "#2A6FE8"], ["検討", "#3A4656"], ["待ち", "#B4570B"]].map(([t, bg], i) => `<span class="grow" style="text-align:center;background:${bg};border-radius:10px;padding:6px 0;font-size:13px"><b style="font-size:17px">${n[i]}</b> ${t}</span>`).join("")}</div></div>`;
   h += `<div class="card"><label for="wq">銘柄を追加（名前か証券コード）</label><input id="wq" type="search" placeholder="例：トヨタ、7203" value="${esc(wq)}" autocomplete="off"><div id="wsugg" style="margin-top:6px">${sugg(search(wq), "wadd")}</div></div>`;
   if (!items.length) h += `<div class="card">まだ見張っている銘柄がありません。「選ぶ」でおまかせセットを入れるか、上の欄から追加してください。</div>`;
