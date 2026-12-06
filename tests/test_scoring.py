@@ -92,3 +92,7 @@ def test_value_metrics():
     # 銀行は①（現金）の対象外
     xb = S.fundamentals_facts(fund(cash=900), 100, "銀行業")
     assert S.value_metrics(xb, fund(cash=900), st(price=100))["ncr"] is None
+
+def test_value_metrics_rejects_outliers():
+    f = fund(cash=900, debt=0, shares=1.0)          # 現金比率 9倍 → 預り金などの可能性で除外
+    assert S.value_metrics(S.fundamentals_facts(f, 100, "サービス業"), f, st(price=100)) is None

@@ -221,6 +221,10 @@ def value_metrics(x, f, st):
     mcap = price * shares if shares else None
     rev, ni = [v for v in (f.get("rev") or []) if v], [v for v in (f.get("ni") or []) if v is not None]
     ncr = (x["netcash"] / mcap) if (mcap and not x["financial"]) else None   # 現金−借金 ÷ 時価総額
+    # 異常値は除外：一時的な特別利益でPERが極端に低い／預り金などで現金が膨らむ会社／株数データの誤り
+    if ((x["per"] is not None and x["per"] < 2.5) or (ncr is not None and ncr > 3)
+            or (x["pbr"] is not None and x["pbr"] < 0.15)):
+        return None
     tags = []
     if ncr is not None and ncr >= 0.5: tags.append(1)
     if x["pbr"] is not None and 0 < x["pbr"] < 1: tags.append(2)
