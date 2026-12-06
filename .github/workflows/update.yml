@@ -33,7 +33,15 @@ jobs:
         run: |
           git config user.name "polaris-bot"
           git config user.email "polaris-bot@users.noreply.github.com"
-          git add docs/data cache
-          git diff --cached --quiet || git commit -m "データ更新 $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')"
-          # 実行中に画面の修正などが保存されていても、取り込んでから保存する
-          for i in 1 2 3; do git pull --rebase -X theirs origin main && git push && break; sleep 5; done
+          # 計算結果を退避 → 最新の main に合わせる → 結果を上書きして保存（実行中に画面が直されても衝突しない）
+          rm -rf /tmp/out && mkdir -p /tmp/out && cp -r docs/data /tmp/out/data && cp -r cache /tmp/out/cache
+          for i in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            rm -rf docs/data cache && cp -r /tmp/out/data docs/data && cp -r /tmp/out/cache cache
+            git add -A docs/data cache
+            git diff --cached --quiet && exit 0
+            git commit -q -m "データ更新 $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')"
+            git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
