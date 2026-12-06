@@ -5,7 +5,7 @@
 from __future__ import annotations
 import math
 
-FINANCIAL_SECTORS = {"銀行業", "証券、商品先物取引業", "保険業", "その他金融業"}
+FINANCIAL_SECTORS = {"銀行業", "証券、商品先物取引業", "保険業", "その他金融業", "金融"}
 
 # ---- ふるいの基準 ----
 MIN_PRICE = 100            # 1株100円未満は値動きが荒いので除外
@@ -71,16 +71,17 @@ def price_stats(closes, volumes, dps=0.0):
     }
 
 
-def passes_market_filter(st):
-    return (st is not None and st["price"] >= MIN_PRICE
-            and st["turnover"] >= MIN_TURNOVER and st["days"] >= MIN_HISTORY_DAYS)
+def passes_market_filter(st, fx=1.0):
+    """fx：円に直す倍率（ドルの株はドル円、円の株は1）。"""
+    return (st is not None and st["price"] * fx >= MIN_PRICE
+            and st["turnover"] * fx >= MIN_TURNOVER and st["days"] >= MIN_HISTORY_DAYS)
 
 
-def market_reason(st):
+def market_reason(st, fx=1.0):
     """売買しやすさのふるいで落ちた理由（通過なら空文字）。"""
     if st is None: return "株価データがない"
-    if st["price"] < MIN_PRICE: return f"1株{MIN_PRICE}円未満で値動きが荒い"
-    if st["turnover"] < MIN_TURNOVER: return "毎日の売買が少なく、売りたい時に売りにくい"
+    if st["price"] * fx < MIN_PRICE: return f"1株{MIN_PRICE}円未満で値動きが荒い"
+    if st["turnover"] * fx < MIN_TURNOVER: return "毎日の売買が少なく、売りたい時に売りにくい"
     if st["days"] < MIN_HISTORY_DAYS: return "上場してからまだ日が浅い"
     return ""
 
