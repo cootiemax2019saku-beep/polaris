@@ -137,12 +137,48 @@ function search(q) {
 }
 const sugg = (list, act) => list.length ? `<div class="sugg card" style="padding:0;overflow:hidden">${list.map(s => `<button data-act="${act}" data-code="${esc(s.code)}"><span class="mono" style="font-weight:600">${esc(s.code)}</span><span class="grow">${esc(s.name)}</span><span class="sub">${price(s.price)}円</span></button>`).join("")}</div>` : "";
 
+// ================= 会社を調べる =================
+let lq = "", look = null, checks = null, checksErr = false;
+async function loadChecks() {
+  if (checks || checksErr) return;
+  try { const r = await fetch("data/checks.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw 0; checks = await r.json(); }
+  catch (e) { checksErr = true; }
+  render();
+}
+function viewLook() {
+  let h = `<div class="card"><h2>会社を調べる</h2><label for="lq" class="sub" style="font-weight:400">証券コード（4けた）か会社名を入れてください。勤め先や気になる会社の状況がわかります。</label>
+  <input id="lq" type="search" inputmode="search" placeholder="例：7203、トヨタ" value="${esc(lq)}" autocomplete="off" style="margin-top:6px"><div id="lsugg" style="margin-top:6px">${look ? "" : sugg(search(lq), "look")}</div>`;
+  const q = look && D.Q.get(look);
+  if (!q) return h + `</div>`;
+  const [v, cls] = verdict(q.buy), c = checks && checks[q.code];
+  h += `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px">
+    <div class="row"><div class="grow"><b style="font-size:17px">${esc(q.name)}</b><div class="sub">${esc(q.sector)}</div></div><span class="badge ${cls}">${v}</span></div>
+    <div class="row wrap" style="margin-top:6px">${codeBtn(q.code)}<span class="mono">${price(q.price)}円 <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b></span></div>
+    <div style="margin-top:10px"><b>株価のタイミング：</b>${esc(whyText(q))}<div class="sub">買いどき点 ${q.buy}/100（70以上で買いどき）</div></div>
+    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>会社の中身（決算）</b>`;
+  if (!checks && !checksErr) h += `<div class="sub">読み込んでいます…</div>`;
+  else if (!c) h += `<div class="sub">${checksErr ? "決算の情報をまだ用意できていません。次の更新後に見られるようになります。" : "株価データがそろっていないため、決算はチェックしていません。"}</div>`;
+  else if (c.st === "m") h += `<div class="note" style="margin-top:6px">${esc(c.why)}ため、Polarisの「選ぶ」の対象外です。株価のタイミングは上のとおり見られます。</div>`;
+  else if (c.st === "n") h += `<div class="sub">決算のチェック待ちです。毎日少しずつ進めているので、数日で見られるようになります。</div>`;
+  else {
+    const sc = c.g != null ? total(c, S.type) : null;
+    h += c.st === "p" ? `<div class="good" style="margin-top:6px">✓ Polarisの候補に入っています（危ない会社チェックと成長チェックに合格）</div>` : `<div class="note" style="margin-top:6px">候補には入っていません。理由：<b>${esc(c.why)}</b></div>`;
+    if (sc != null) h += `<div style="margin-top:8px"><b>会社の点数（${TYPES[S.type].label}）：<span class="mono">${sc}</span>/100</b></div><div style="display:grid;gap:6px;margin-top:6px">${bars(c)}</div>
+      ${(c.reasons || []).length ? `<div style="font-size:13px;margin-top:8px">${c.reasons.map(r => "✓ " + esc(r)).join("<br>")}</div>` : ""}
+      <div style="font-size:13px;color:var(--warn-ink);margin-top:4px"><b>気をつける点：</b>${esc(c.caution)}</div>`;
+  }
+  const inW = S.watch.includes(q.code);
+  h += `</div><div class="row" style="margin-top:10px"><button class="btn grow" data-act="wadd" data-code="${esc(q.code)}" ${inW ? "disabled" : ""}>${inW ? "見張り中です" : "「見張る」に追加"}</button><button class="btn ghost" data-act="lclose">閉じる</button></div></div></div>`;
+  return h;
+}
+
 // ================= 画面：選ぶ =================
 function viewPick() {
   const list = picks(), cap = capOf(), T = TYPES[S.type], m = D.meta, c = m.counts;
   const secs = [...new Set(D.pool.map(p => p.sector))].sort((a, b) => a.localeCompare(b, "ja"));
   const extra = [S.n + "社に分散", S.want.length ? (S.want.length <= 2 ? S.want.join("・") : S.want.length + "業種") + "から選ぶ" : "", S.prime ? "プライムのみ" : "", S.skipHeld && S.hold.length ? "持ち株を除外" : ""].filter(Boolean).join("・");
   let h = `<div class="card"><button class="btn big" data-act="refresh" ${loading ? "disabled" : ""}>${loading ? "取得中…" : "最新データを取得"}</button><div class="sub" style="margin-top:8px;text-align:center">データは平日の毎朝、自動で更新されます。最終更新：${esc(D.meta.updated)}</div></div>`;
+  h += viewLook();
   h += `<div class="card"><h2>質問1：いくらから始めますか？</h2><div class="row wrap">${BUDGETS.map(b => `<button class="chip ${b === S.budget ? "on" : ""}" data-act="budget" data-v="${b}">${man(b)}</button>`).join("")}</div>
   <h2 style="margin-top:14px">質問2：どんな増やし方が好みですか？</h2><div class="row wrap">${Object.entries(TYPES).map(([k, t]) => `<button class="chip grow ${k === S.type ? "on" : ""}" data-act="type" data-v="${k}" style="text-align:left;padding:6px 12px">${t.label}<small>${t.desc}</small></button>`).join("")}</div>
   <details style="margin-top:12px;border-top:1px solid var(--line);padding-top:4px" ${S.open.more ? "open" : ""}><summary data-act="more">もっと好みを伝える<span class="sub" style="font-weight:400;margin-left:8px">${esc(extra)}</span></summary>
@@ -273,6 +309,7 @@ function render() {
 function refocus(id) { const el = document.getElementById(id); if (el) { el.focus(); const v = el.value; el.value = ""; el.value = v; } }
 document.addEventListener("input", (e) => {
   if (e.target.id === "wq") { wq = e.target.value; $("#wsugg").innerHTML = sugg(search(wq), "wadd"); }
+  if (e.target.id === "lq") { lq = e.target.value; look = null; $("#lsugg").innerHTML = sugg(search(lq), "look"); const ex = [...D.Q.values()].find(s => s.code.toLowerCase() === lq.trim().toLowerCase()); if (ex && /^[0-9][0-9A-Za-z]{3}$/.test(lq.trim())) { look = ex.code; loadChecks(); render(); refocus("lq"); } }
   if (e.target.id === "hq") { hq = e.target.value; $("#hsugg").innerHTML = sugg(search(hq), "hpick"); }
 });
 document.addEventListener("click", async (e) => {
@@ -291,6 +328,8 @@ document.addEventListener("click", async (e) => {
   else if (a === "copy") { try { await navigator.clipboard.writeText(code); toast(code + " をコピーしました"); } catch (err) { toast("コピーできませんでした。番号は " + code + " です"); } return; }
   else if (a === "watchset") { const add = picks().map(p => p.code).filter(c => !S.watch.includes(c)); S.watch.push(...add); S.tab = "watch"; toast(add.length ? add.length + "銘柄を追加しました" : "すでに入っています"); window.scrollTo(0, 0); }
   else if (a === "refresh") { load(true); return; }
+  else if (a === "look") { look = code; lq = (D.Q.get(code) || {}).name || code; loadChecks(); }
+  else if (a === "lclose") { look = null; lq = ""; }
   else if (a === "wadd") { if (!S.watch.includes(code)) S.watch.push(code); wq = ""; toast("追加しました"); }
   else if (a === "wdel") S.watch = S.watch.filter(c => c !== code);
   else if (a === "hpick") { hsel = code; hq = ""; }

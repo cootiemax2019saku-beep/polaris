@@ -74,6 +74,15 @@ def passes_market_filter(st):
             and st["turnover"] >= MIN_TURNOVER and st["days"] >= MIN_HISTORY_DAYS)
 
 
+def market_reason(st):
+    """売買しやすさのふるいで落ちた理由（通過なら空文字）。"""
+    if st is None: return "株価データがない"
+    if st["price"] < MIN_PRICE: return f"1株{MIN_PRICE}円未満で値動きが荒い"
+    if st["turnover"] < MIN_TURNOVER: return "毎日の売買が少なく、売りたい時に売りにくい"
+    if st["days"] < MIN_HISTORY_DAYS: return "上場してからまだ日が浅い"
+    return ""
+
+
 def buy_timing(st):
     """買いどき点（0〜100）と理由コード。監視リスト・全銘柄共通。"""
     rsi = st["rsi"] if st["rsi"] is not None else 50.0

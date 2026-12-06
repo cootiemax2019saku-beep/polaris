@@ -58,3 +58,10 @@ def test_top_picks_distinct_sectors_and_budget():
     assert len(top) == 5 and len({p["sector"] for p in top}) == 5
     assert all(p["price"] <= 300 for p in S.top_picks(pool, "growth", 5, max_price=300))
     assert S.total(dict(g=100, s=0, v=0, m=0), "growth") == 45 and S.total(dict(g=100, s=0, v=0, m=0), "stable") == 20
+
+def test_market_reason():
+    assert S.market_reason(st()) == ""
+    assert "100円" in S.market_reason(st(price=80))
+    assert "売買が少な" in S.market_reason(st(turnover=1e6))
+    assert "日が浅い" in S.market_reason(st(days=50))
+    assert S.market_reason(None) == "株価データがない"

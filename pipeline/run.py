@@ -71,12 +71,24 @@ def main(fake=False):
     print(f"    今回 {fetched} 社を取得。決算チェック済み {covered}/{len(liquid)} 社")
 
     print("5/5 点数づけ")
-    pool, reject = [], {}
+    pool, reject, checks = [], {}, {}
+    for c in stocks:
+        why = S.market_reason(stats.get(c))
+        if why and c in stats: checks[c] = {"st": "m", "why": why}
     for c in liquid:
-        if c not in cache: continue
+        if c not in cache:
+            checks[c] = {"st": "n"}; continue
         st, u = stats[c], info[c]
         x = S.fundamentals_facts(cache[c]["f"] or {}, st["price"], u["sector"])
         ok, why = S.passes_quality_filter(x)
+        if x is None:
+            checks[c] = {"st": "r", "why": why}
+        else:
+            sc0 = S.sub_scores(x, st)
+            r0, c0 = S.reasons_and_caution(x, st, sc0)
+            if not ok:
+                r0 = [t for t in r0 if not t.startswith("売上が年平均")] or r0
+            checks[c] = {"st": "p" if ok else "r", "why": why, **sc0, "reasons": r0, "caution": c0}
         if not ok:
             reject[why] = reject.get(why, 0) + 1; continue
         sc = S.sub_scores(x, st)
@@ -100,6 +112,7 @@ def main(fake=False):
                      round(st["d25"] * 100, 1) if st["d25"] is not None else None, up, b, t])
     dump(OUT / "quotes.json", {"cols": ["code", "name", "sector", "price", "chg", "rsi", "d25", "up", "buy", "why"], "rows": rows})
     dump(OUT / "picks.json", pool)
+    dump(OUT / "checks.json", checks)
 
     # 答え合わせ：毎月最初の更新で、その月の上位5社（成長重視）と株価を記録しておく
     hist = [] if fake else load(OUT / "history.json", [])
