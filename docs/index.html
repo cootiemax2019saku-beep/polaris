@@ -92,7 +92,7 @@ async function load(manual) {
     const [meta, q, pool, hist] = await Promise.all([get("meta.json"), get("quotes.json"), get("picks.json"), get("history.json").catch(() => [])]);
     const Q = new Map();
     for (const r of q.rows) Q.set(r[0], { code: r[0], name: r[1], sector: r[2], price: r[3], chg: r[4], rsi: r[5], d25: r[6], up: r[7], buy: r[8], why: r[9], dps: r[10] || 0, dy: r[11] || 0 });
-    D = { meta, Q, pool, hist }; loadErr = "";
+    D = { meta, Q, pool, hist, hasDiv: q.cols.includes("dps") }; loadErr = "";
     if (manual) toast("最新のデータに更新しました");
   } catch (e) { loadErr = "データを読み込めませんでした。電波の良いところでもう一度お試しください。"; }
   loading = false; render();
@@ -106,7 +106,7 @@ const total = (p, type) => { const w = TYPES[type].w; return Math.round((p.g * w
 const capOf = () => S.budget / (S.n * 2);
 function eligible() {
   const held = new Set(S.skipHeld ? S.hold.map(x => x.code) : []), want = new Set(S.want);
-  return D.pool.filter(p => p.price <= capOf() && (!want.size || want.has(p.sector)) && !held.has(p.code) && (!S.prime || p.market === "プライム") && (!S.div || dyOf(p.code) >= 2));
+  return D.pool.filter(p => p.price <= capOf() && (!want.size || want.has(p.sector)) && !held.has(p.code) && (!S.prime || p.market === "プライム") && (!S.div || !D.hasDiv || dyOf(p.code) >= 2));
 }
 function picks() {
   const seen = new Map(), out = [];
@@ -119,7 +119,7 @@ function picks() {
 }
 const dyOf = (code) => (D.Q.get(code) || {}).dy || 0;
 const dpsOf = (code) => (D.Q.get(code) || {}).dps || 0;
-const dyTxt = (dy) => dy > 0 ? `配当 ${dy.toFixed(1)}%` : "配当なし";
+const dyTxt = (dy) => !D.hasDiv ? "配当は次の更新で表示" : dy > 0 ? `配当 ${dy.toFixed(1)}%` : "配当なし";
 const verdict = (b) => b >= 70 ? ["買いどき", "b-buy"] : b >= 50 ? ["検討", "b-mid"] : ["待ち", "b-wait"];
 const WHY = ["特に大きな動きはありません。", "最近下がりすぎていて、反発しやすい水準です。", "短期間で上がりすぎ。下がるのを待ちましょう。", "ここ1か月の平均より安くなっています。", "ここ1か月の平均よりかなり高くなっています。", "長い目で見ると下向きの流れです。"];
 function whyText(q) { let t = WHY[q.why] || WHY[0]; if (q.buy >= 70 && q.up === 0) t += " ただし長期では下向きなので、買うなら少しずつ。"; return t; }
@@ -158,7 +158,7 @@ function viewLook() {
     <div class="row"><div class="grow"><b style="font-size:17px">${esc(q.name)}</b><div class="sub">${esc(q.sector)}</div></div><span class="badge ${cls}">${v}</span></div>
     <div class="row wrap" style="margin-top:6px">${codeBtn(q.code)}<span class="mono">${price(q.price)}円 <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b></span></div>
     <div style="margin-top:10px"><b>株価のタイミング：</b>${esc(whyText(q))}<div class="sub">買いどき点 ${q.buy}/100（70以上で買いどき）</div></div>
-    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>配当</b><div>${q.dps > 0 ? `1株あたり年 <b class="mono">${price(q.dps)}円</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">100株持つと年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）</div>` : `直近1年は配当がありませんでした。`}</div></div>
+    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>配当</b><div>${!D.hasDiv ? `次のデータ更新のあとに表示されます。` : q.dps > 0 ? `1株あたり年 <b class="mono">${price(q.dps)}円</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">100株持つと年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）</div>` : `直近1年は配当がありませんでした。`}</div></div>
     <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>会社の中身（決算）</b>`;
   if (!checks && !checksErr) h += `<div class="sub">読み込んでいます…</div>`;
   else if (!c) h += `<div class="sub">${checksErr ? "決算の情報をまだ用意できていません。次の更新後に見られるようになります。" : "株価データがそろっていないため、決算はチェックしていません。"}</div>`;
