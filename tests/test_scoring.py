@@ -75,3 +75,20 @@ def test_dividend_yield():
 def test_pbr():
     x = S.fundamentals_facts(fund(), 1000, "サービス業")   # equity 100 / shares 1 → BPS 100
     assert abs(x["pbr"] - 10.0) < 1e-9
+
+def test_value_metrics():
+    f = fund(cash=300, debt=0, shares=1.0)          # 現金300 / 時価総額 = 100円×1 = 100
+    x = S.fundamentals_facts(f, 100, "サービス業")
+    v = S.value_metrics(x, f, st(price=100, dy=0.03))
+    assert 1 in v["tags"] and v["ncr"] == 3.0 and v["safe"]
+    # PBR1倍割れ：純資産100 ÷ 1株 = 100、株価50 → 0.5倍
+    x2 = S.fundamentals_facts(fund(cash=0, debt=50), 50, "サービス業")
+    assert 2 in S.value_metrics(x2, fund(cash=0, debt=50), st(price=50))["tags"]
+    # 罠：売上が減り続けている・現金が入ってこない
+    f3 = fund(rev=[100, 120, 140, 160], ocf=-1)
+    x3 = S.fundamentals_facts(f3, 100, "サービス業")
+    v3 = S.value_metrics(x3, f3, st(price=100))
+    assert v3["traps"]["shrink"] and v3["traps"]["nocash"] and not v3["safe"]
+    # 銀行は①（現金）の対象外
+    xb = S.fundamentals_facts(fund(cash=900), 100, "銀行業")
+    assert S.value_metrics(xb, fund(cash=900), st(price=100))["ncr"] is None

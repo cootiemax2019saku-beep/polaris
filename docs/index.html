@@ -54,7 +54,7 @@ input[type=text],input[type=number],input[type=search],textarea{width:100%;min-h
 label{font-size:13px;font-weight:700;display:block;margin-bottom:4px}
 .sugg button{display:flex;width:100%;gap:8px;align-items:center;text-align:left;min-height:44px;padding:6px 10px;border:0;border-bottom:1px solid var(--line);background:#fff}
 nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);z-index:6}
-nav div{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px calc(8px + env(safe-area-inset-bottom))}
+nav div{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding:6px 6px calc(8px + env(safe-area-inset-bottom))}
 nav button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;justify-content:center;border:0;border-radius:10px;background:none;color:var(--sub);font-size:11px;font-weight:700}
 nav button.on{background:var(--blue-bg);color:var(--blue)}
 details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
@@ -78,7 +78,7 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 "use strict";
 // ================= 保存（この端末の中だけ。外には送りません） =================
 const KEY = "polaris.v1";
-let S = { tab: "pick", budget: 30000, type: "growth", n: 5, want: [], prime: false, div: false, skipHeld: true, watch: [], hold: [], open: {} };
+let S = { tab: "pick", budget: 30000, type: "growth", n: 5, want: [], prime: false, div: false, vtag: 0, vtrap: false, skipHeld: true, watch: [], hold: [], open: {} };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
 S.open = { more: !!S.open?.more }; delete S.avoid; if (!Array.isArray(S.want)) S.want = [];
 const save = () => { try { const { open, ...keep } = S; localStorage.setItem(KEY, JSON.stringify(keep)); } catch (e) {} };
@@ -268,6 +268,47 @@ function viewHistory() {
   return `<div class="card"><h2>答え合わせ</h2><div class="sub">毎月の上位5社（成長重視）が、その後どうなったか。良くても悪くてもそのまま表示します。</div>${rows.length ? rows.join("") : `<div class="sub" style="margin-top:6px">まだ記録がありません。</div>`}${D.hist.length <= 1 ? `<div class="sub" style="margin-top:6px">記録は今月からです。来月以降、成績が積み上がっていきます。</div>` : ""}</div>`;
 }
 
+// ================= 画面：割安株を探す =================
+let values = null, valuesErr = false;
+async function loadValues() {
+  if (values || valuesErr) return;
+  try { const r = await fetch("data/value.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw 0; values = await r.json(); } catch (e) { valuesErr = true; }
+  render();
+}
+const VTAGS = [[0, "すべて", ""], [1, "① 現金たっぷり", "会社を丸ごと買っても、手元の現金（借金を引いた後）が株価の合計に近いか上回る"], [2, "② PBR1倍割れ", "会社の純資産（帳簿上の価値）より株価が安い"], [3, "③ 伸びてるのに低PER", "利益も売上も伸びているのに、PERが低い（PEGが低い）"]];
+const TRAPS = [["red", "黒字である", "直近の決算が赤字"], ["shrink", "売上が減り続けていない", "売上が2年続けて減っている"], ["nocash", "本業で現金が入ってきている", "本業で現金が入ってきていない"]];
+function whyCheap(v) {
+  const t = [];
+  if (v.tags.includes(1)) t.push(`株価の合計（時価総額）${oku(v.mcap)}に対して、現金から借金を引いた額が${oku(v.netcash)}あります（${v.ncr.toFixed(1)}倍）。${v.ncr >= 1 ? "会社を丸ごと買うより、手元の現金のほうが多い計算です。" : "現金だけで株価の合計の" + Math.round(v.ncr * 100) + "%分あります。"}`);
+  if (v.tags.includes(2)) t.push(`PBRは${v.pbr.toFixed(2)}倍。会社の純資産（帳簿上の価値）の${Math.round(v.pbr * 100)}%の値段で買える状態です。`);
+  if (v.tags.includes(3)) t.push(`利益は前の年より${Math.round(v.nig * 100)}%増え、売上も年${Math.round(v.cagr * 100)}%伸びているのに、PERは${v.per.toFixed(1)}倍です。`);
+  return t;
+}
+function viewValue() {
+  if (!values && !valuesErr) { loadValues(); return `<div class="card">読み込んでいます…</div>`; }
+  if (valuesErr) return `<div class="card">割安株のデータは、次のデータ更新のあとに見られるようになります。</div>`;
+  let h = `<div class="card"><h2>割安株を探す</h2><div class="sub" style="color:var(--ink)">「どう考えても安い」株に近いものを、3つの見方で探します。そのうえで、④の罠チェックに合格した会社だけを並べています。</div>
+    <div class="note" style="margin-top:8px">株価が安いのには理由があることも多く、<b>「値上がりしかない株」はありません</b>。安いまま何年も放っておかれることもあります。何社かに分けて、少しずつ買うのが前提です。</div>
+    <div class="row wrap" style="margin-top:10px;gap:6px">${VTAGS.map(([k, l]) => `<button class="chip ${S.vtag === k ? "on" : ""}" data-act="vtag" data-v="${k}" style="min-height:40px;font-size:13px;padding:0 10px">${l}</button>`).join("")}</div>
+    ${S.vtag ? `<div class="sub" style="margin-top:6px">${VTAGS[S.vtag][2]}</div>` : ""}
+    <button class="chip" data-act="vtrap" aria-pressed="${S.vtrap}" style="width:100%;text-align:left;margin-top:8px;${S.vtrap ? "border-color:var(--warn);background:var(--warn-bg)" : ""}">${S.vtrap ? "✓ " : ""}④の罠チェックで外れた会社も表示する<small>赤字・売上が減り続けている・現金が入ってこない会社も、⚠付きで並べます</small></button></div>`;
+  const list = values.filter(v => (!S.vtag || v.tags.includes(S.vtag)) && (S.vtrap || v.safe)).slice(0, 30);
+  const nAll = values.filter(v => v.safe).length;
+  h += `<div class="sub" style="padding:0 4px">罠チェック合格：${nAll}社（割安度の高い順に最大30社を表示）</div>`;
+  if (!list.length) h += `<div class="card">この条件に当てはまる会社は、今はありません。</div>`;
+  h += list.map(v => { const o = S.open["v" + v.code], q = D.Q.get(v.code) || {};
+    return `<div class="card"><div class="row"><div class="grow"><b style="font-size:16px">${esc(v.name)}</b><div class="sub">${esc(v.sector)}</div></div><div style="text-align:right"><div class="sub">割安度</div><b class="mono" style="font-size:20px;color:var(--blue)">${v.vs}</b></div></div>
+    <div class="row wrap" style="margin-top:6px;gap:4px">${v.tags.map(t => `<span class="badge b-buy" style="font-size:12px">${VTAGS[t][1]}</span>`).join("")}${v.safe ? "" : `<span class="badge b-wait" style="font-size:12px">⚠ 罠の可能性</span>`}</div>
+    <div class="row wrap" style="margin-top:8px">${codeBtn(v.code)}<span class="mono sub">${price(v.price)}円 ・ ${S.budget / 1e4}万円なら${Math.floor(S.budget / v.price).toLocaleString()}株</span></div>
+    <div class="row" style="gap:6px;margin-top:8px;font-size:12px">${[["PBR", v.pbr != null ? v.pbr.toFixed(2) + "倍" : "-"], ["PER", v.per != null ? v.per.toFixed(1) + "倍" : "-"], ["現金比率", v.ncr != null ? v.ncr.toFixed(1) + "倍" : "-"], ["配当", v.dy ? v.dy.toFixed(1) + "%" : "なし"]].map(([k, x]) => `<div class="grow" style="background:var(--bg);border-radius:8px;padding:6px;text-align:center"><div class="sub" style="font-size:11px">${k}</div><b class="mono">${x}</b></div>`).join("")}</div>
+    <div class="row"><button class="link" data-act="open" data-k="v${esc(v.code)}" aria-expanded="${!!o}">${o ? "閉じる" : "なぜ安い？罠は？"}</button><span class="grow"></span><button class="link" data-act="vlook" data-code="${esc(v.code)}">くわしく調べる</button></div>
+    ${o ? `<div style="background:var(--bg);border-radius:10px;padding:10px;font-size:13px;display:grid;gap:6px">${whyCheap(v).map(t => "✓ " + esc(t)).join("<br>")}
+      <div style="margin-top:4px"><b>④ 罠チェック</b><br>${TRAPS.map(([k, ok, ng]) => v.traps[k] ? "⚠ " + ng : "✓ " + ok).join("<br>")}</div>
+      <div class="sub">安く放っておかれる理由の例：人気のない業種、成長がゆっくり、現金をため込んで株主に還元しない経営、など。株主還元（増配・自社株買い）を始めると見直されることがあります。</div></div>` : ""}
+    <button class="btn ghost" style="width:100%;margin-top:6px" data-act="wadd" data-code="${esc(v.code)}" ${S.watch.includes(v.code) ? "disabled" : ""}>${S.watch.includes(v.code) ? "見張り中です" : "「見張る」に追加"}</button></div>`; }).join("");
+  return h;
+}
+
 // ================= 画面：見張る =================
 let wq = "";
 function viewWatch() {
@@ -330,13 +371,13 @@ function viewSet() {
 }
 
 // ================= 描画と操作 =================
-const TABS = [["pick", "選ぶ", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM21 21l-5-5"], ["watch", "見張る", "M3 17l6-6l4 4l8-8M15 7h6v6"], ["hold", "持ち株", "M4 7h16v13H4zM8 7V4h8v3"], ["set", "設定", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3"]];
+const TABS = [["pick", "選ぶ", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM21 21l-5-5"], ["value", "割安", "M20 12l-8 8l-9-9V3h8zM7.5 7.5h.01"], ["watch", "見張る", "M3 17l6-6l4 4l8-8M15 7h6v6"], ["hold", "持ち株", "M4 7h16v13H4zM8 7V4h8v3"], ["set", "設定", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3"]];
 function render() {
   $("#tabs").innerHTML = TABS.map(([k, l, d]) => `<button class="${S.tab === k ? "on" : ""}" data-act="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ""}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>${l}</button>`).join("");
   if (!D.meta) { $("#main").innerHTML = `<div class="card">${loadErr ? esc(loadErr) + `<button class="btn" style="width:100%;margin-top:10px" data-act="refresh">もう一度読み込む</button>` : "データを読み込んでいます…"}</div>`; $("#hsub").textContent = ""; return; }
   $("#hsub").textContent = "最終更新 " + D.meta.updated;
   const banner = (D.meta.sample ? `<div class="note"><b>サンプル表示中：</b>いま出ている銘柄名と数字は、動作確認用の架空のものです。</div>` : "") + (loadErr ? `<div class="alert">${esc(loadErr)}</div>` : "");
-  $("#main").innerHTML = banner + ({ pick: viewPick, watch: viewWatch, hold: viewHold, set: viewSet }[S.tab] || viewPick)();
+  $("#main").innerHTML = banner + ({ pick: viewPick, value: viewValue, watch: viewWatch, hold: viewHold, set: viewSet }[S.tab] || viewPick)();
 }
 function refocus(id) { const el = document.getElementById(id); if (el) { el.focus(); const v = el.value; el.value = ""; el.value = v; } }
 document.addEventListener("input", (e) => {
@@ -355,6 +396,9 @@ document.addEventListener("click", async (e) => {
   else if (a === "want") { const v = b.dataset.v; S.want = S.want.includes(v) ? S.want.filter(x => x !== v) : [...S.want, v]; }
   else if (a === "prime") S.prime = !S.prime;
   else if (a === "div") S.div = !S.div;
+  else if (a === "vtag") S.vtag = +b.dataset.v;
+  else if (a === "vtrap") S.vtrap = !S.vtrap;
+  else if (a === "vlook") { S.tab = "pick"; look = code; lq = (D.Q.get(code) || {}).name || code; loadChecks(); save(); render(); setTimeout(() => { const el = document.getElementById("lq"); if (el) el.scrollIntoView({ block: "start" }); }, 0); return; }
   else if (a === "skipheld") S.skipHeld = !S.skipHeld;
   else if (a === "reset") { S.n = 5; S.want = []; S.prime = false; S.div = false; S.skipHeld = true; }
   else if (a === "open") S.open[b.dataset.k] = !S.open[b.dataset.k];

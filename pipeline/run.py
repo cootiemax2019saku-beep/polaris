@@ -12,7 +12,7 @@ import scoring as S
 from sources import LiveSource, FakeSource, BENCH
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "data"
+OUT = Path(os.environ.get("POLARIS_OUT") or ROOT / "docs" / "data")
 CACHE = ROOT / "cache" / "fundamentals.json"
 FUND_LIMIT = int(os.environ.get("POLARIS_FUND_LIMIT", "250"))   # 1回の実行で決算を取りに行く上限
 FUND_MAX_AGE = 100                                                # 日。これより古い決算は取り直す
@@ -71,7 +71,7 @@ def main(fake=False):
     print(f"    今回 {fetched} 社を取得。決算チェック済み {covered}/{len(liquid)} 社")
 
     print("5/5 点数づけ")
-    pool, reject, checks = [], {}, {}
+    pool, reject, checks, values = [], {}, {}, []
     for c in stocks:
         why = S.market_reason(stats.get(c))
         if why and c in stats: checks[c] = {"st": "m", "why": why}
@@ -84,6 +84,10 @@ def main(fake=False):
         f = cache[c]["f"] or {}
         oku = lambda v: None if v is None else round(v / 1e8, 1)
         perf = {"rev": [oku(v) for v in (f.get("rev") or [])[:4]], "ni": [oku(v) for v in (f.get("ni") or [])[:4]]}
+        vm = S.value_metrics(x, f, st)
+        if vm and vm["tags"]:
+            values.append({"code": c, "name": u["name"], "sector": u["sector"], "price": round(st["price"], 1),
+                           "dps": st["dps"], "dy": round(st["dy"] * 100, 2), **vm})
         if x is None:
             checks[c] = {"st": "r", "why": why, **perf}
         else:
@@ -120,6 +124,8 @@ def main(fake=False):
     for c, v in checks.items():
         v["mk"] = info[c]["market"]
     dump(OUT / "checks.json", checks)
+    values.sort(key=lambda v: (-v["safe"], -v["vs"]))
+    dump(OUT / "value.json", values)
     # 1年チャート（週1点・約52点）
     charts = {}
     for c in stocks:

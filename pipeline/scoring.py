@@ -209,3 +209,40 @@ def top_picks(pool, kind="growth", n=5, max_price=None):
         seen.add(p["sector"]); out.append(p)
         if len(out) == n: break
     return out
+
+
+# ---------- 割安株を探す（①〜④） ----------
+def value_metrics(x, f, st):
+    """x: fundamentals_facts / f: 生の決算 / st: price_stats。
+    ①現金たっぷり ②PBR1倍割れ ③伸びているのに低PER と、④罠チェックを返す。"""
+    if x is None:
+        return None
+    price, shares = st["price"], f.get("shares")
+    mcap = price * shares if shares else None
+    rev, ni = [v for v in (f.get("rev") or []) if v], [v for v in (f.get("ni") or []) if v is not None]
+    ncr = (x["netcash"] / mcap) if (mcap and not x["financial"]) else None   # 現金−借金 ÷ 時価総額
+    tags = []
+    if ncr is not None and ncr >= 0.5: tags.append(1)
+    if x["pbr"] is not None and 0 < x["pbr"] < 1: tags.append(2)
+    if (x["peg"] is not None and x["peg"] <= 0.8 and x["per"] is not None and x["per"] <= 15
+            and (x["ni_growth"] or 0) > 0 and x["cagr"] >= 0.05): tags.append(3)
+    traps = {
+        "red": not (ni and ni[0] > 0),                                         # 直近が赤字
+        "shrink": len(rev) >= 3 and rev[0] < rev[1] < rev[2],                  # 売上が減り続けている
+        "nocash": x["ocf"] is not None and x["ocf"] <= 0,                      # 現金が入ってきていない
+    }
+    parts = []
+    if ncr is not None: parts.append(lin(ncr, 0.0, 1.2))
+    if x["pbr"] is not None: parts.append(lin(x["pbr"], 1.5, 0.4))
+    if x["per"] is not None: parts.append(lin(x["per"], 25, 6))
+    if x["peg"] is not None: parts.append(lin(x["peg"], 2.0, 0.3))
+    parts.append(lin(st.get("dy") or 0.0, 0.0, 0.05))
+    return {
+        "tags": tags, "traps": traps, "safe": not any(traps.values()),
+        "vs": round(sum(parts) / len(parts)),
+        "ncr": round(ncr, 2) if ncr is not None else None,
+        "mcap": round(mcap / 1e8) if mcap else None, "netcash": round(x["netcash"] / 1e8),
+        "pbr": round(x["pbr"], 2) if x["pbr"] else None, "per": round(x["per"], 1) if x["per"] else None,
+        "peg": round(x["peg"], 2) if x["peg"] else None,
+        "nig": round(x["ni_growth"], 3) if x["ni_growth"] is not None else None, "cagr": round(x["cagr"], 3),
+    }
