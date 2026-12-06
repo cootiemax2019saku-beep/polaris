@@ -40,7 +40,7 @@ def main(fake=False):
     print("2/5 株価"); px = src.prices(stocks + ([BENCH] if BENCH not in stocks else []))
     if len(px) < len(stocks) * 0.5:
         raise SystemExit(f"株価が半分も取れませんでした（{len(px)}/{len(stocks)}）。前回のデータを残して終了します。")
-    stats = {c: S.price_stats(*px[c]) for c in px}
+    stats = {c: S.price_stats(*px[c]) for c in px}   # (closes, volumes, 1株配当)
     stats = {c: s for c, s in stats.items() if s}
 
     print("3/5 ふるい（売買しやすさ）")
@@ -94,7 +94,7 @@ def main(fake=False):
         sc = S.sub_scores(x, st)
         reasons, caution = S.reasons_and_caution(x, st, sc)
         pool.append({"code": c, "name": u["name"], "sector": u["sector"], "market": u["market"],
-                     "price": round(st["price"], 1), **sc, "reasons": reasons, "caution": caution,
+                     "price": round(st["price"], 1), "dps": st["dps"], "dy": round(st["dy"] * 100, 2), **sc, "reasons": reasons, "caution": caution,
                      "facts": {"cagr": round(x["cagr"], 3), "roe": round(x["roe"], 3) if x["roe"] else None,
                                "er": round(x["er"], 3) if x["er"] else None,
                                "per": round(x["per"], 1) if x["per"] else None,
@@ -109,8 +109,9 @@ def main(fake=False):
         b, t, up = S.buy_timing(st); u = info[c]
         rows.append([c, u["name"], u["sector"], round(st["price"], 1), round(st["chg"] * 100, 2),
                      round(st["rsi"]) if st["rsi"] is not None else None,
-                     round(st["d25"] * 100, 1) if st["d25"] is not None else None, up, b, t])
-    dump(OUT / "quotes.json", {"cols": ["code", "name", "sector", "price", "chg", "rsi", "d25", "up", "buy", "why"], "rows": rows})
+                     round(st["d25"] * 100, 1) if st["d25"] is not None else None, up, b, t,
+                     st["dps"], round(st["dy"] * 100, 2)])
+    dump(OUT / "quotes.json", {"cols": ["code", "name", "sector", "price", "chg", "rsi", "d25", "up", "buy", "why", "dps", "dy"], "rows": rows})
     dump(OUT / "picks.json", pool)
     dump(OUT / "checks.json", checks)
 

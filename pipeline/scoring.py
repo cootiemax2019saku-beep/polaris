@@ -46,8 +46,8 @@ def rsi14(closes):
     return 100 - 100 / (1 + ag / al)
 
 
-def price_stats(closes, volumes):
-    """closes/volumes: 古い順のリスト。足りなければ None。"""
+def price_stats(closes, volumes, dps=0.0):
+    """closes/volumes: 古い順のリスト。dps: 直近1年の1株配当。足りなければ None。"""
     closes = [c for c in closes if c is not None and c == c]
     n = len(closes)
     if n < 30:
@@ -66,6 +66,8 @@ def price_stats(closes, volumes):
         "r6": (p / closes[-126] - 1) if n >= 126 else None,
         "turnover": sum(tv) / len(tv) if tv else 0.0,
         "days": n,
+        "dps": round(dps or 0.0, 2),
+        "dy": (dps / p) if p and dps else 0.0,   # 配当利回り（直近1年の実績）
     }
 
 

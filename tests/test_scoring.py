@@ -65,3 +65,9 @@ def test_market_reason():
     assert "売買が少な" in S.market_reason(st(turnover=1e6))
     assert "日が浅い" in S.market_reason(st(days=50))
     assert S.market_reason(None) == "株価データがない"
+
+def test_dividend_yield():
+    closes = [1000.0] * 60
+    x = S.price_stats(closes, [1e6] * 60, 30.0)
+    assert x["dps"] == 30.0 and abs(x["dy"] - 0.03) < 1e-9
+    assert S.price_stats(closes, [1e6] * 60)["dy"] == 0.0

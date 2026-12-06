@@ -36,7 +36,7 @@ class LiveSource:
         return out
 
     def prices(self, codes, batch=100):
-        """{code: (closes, volumes)} 古い順・約1年分。"""
+        """{code: (closes, volumes, 直近1年の1株配当)} 古い順・約1年分。"""
         import yfinance as yf
         out = {}
         for i in range(0, len(codes), batch):
@@ -45,7 +45,7 @@ class LiveSource:
             for attempt in range(3):
                 try:
                     df = yf.download(tickers, period="1y", interval="1d", group_by="ticker",
-                                     auto_adjust=True, threads=True, progress=False)
+                                     auto_adjust=True, actions=True, threads=True, progress=False)
                     break
                 except Exception as e:  # noqa
                     print(f"  株価取得の再試行 {attempt+1}: {e}")
@@ -57,7 +57,8 @@ class LiveSource:
                     sub = df[t] if len(tickers) > 1 else df
                     sub = sub.dropna(subset=["Close"])
                     if len(sub):
-                        out[c] = ([float(x) for x in sub["Close"]], [float(x) for x in sub["Volume"].fillna(0)])
+                        div = float(sub["Dividends"].fillna(0).sum()) if "Dividends" in sub else 0.0
+                        out[c] = ([float(x) for x in sub["Close"]], [float(x) for x in sub["Volume"].fillna(0)], div)
                 except Exception:
                     pass
             print(f"  株価 {min(i+batch, len(codes))}/{len(codes)} 件（取得済み {len(out)}）")
@@ -132,7 +133,8 @@ class FakeSource:
             for _ in range(days):
                 p *= 1 + r.gauss(drift, vol); closes.append(round(p, 1))
             v = r.choice([2e3, 5e4, 3e5, 2e6])
-            out[c] = (closes, [v * r.uniform(0.5, 1.5) for _ in closes])
+            dy = r.choice([0, 0, 0.01, 0.02, 0.03, 0.045])
+            out[c] = (closes, [v * r.uniform(0.5, 1.5) for _ in closes], round(closes[-1] * dy, 1))
         return out
 
     def fundamentals(self, code):
