@@ -36,20 +36,17 @@ def main(fake=False):
     src = FakeSource() if fake else LiveSource()
     now = dt.datetime.now(JST); today = now.date().isoformat()
     print("1/5 銘柄一覧"); uni = src.universe()
-    # 地方の取引所（名証・福証・札証）だけに上場している会社：月1回ほど探し直す
+    # 福証・札証だけに上場している会社：公式サイトの一覧を月1回ほど読み直す
     reg = {} if fake else load(REG_CACHE, {})
     stale = (not reg.get("items")) or (now.date() - dt.date.fromisoformat(reg.get("checked", "2000-01-01"))).days > REG_MAX_AGE
     if fake or stale:
         try:
-            found = src.regional_scan(src.jpx_codes)
-            old = {it["code"]: it for it in reg.get("items", [])}
-            new = [it for it in found if it["code"] not in old or not old[it["code"]].get("name")]
-            named = {it["code"]: it for it in src.regional_names(new)}
-            items = [named.get(it["code"]) or {**old[it["code"]], "yf": it["yf"], "market": it["market"]} for it in found]
-            reg = {"checked": today, "items": items}
-            if not fake: dump(REG_CACHE, reg)
+            items_r = src.regional_list(src.jpx_codes)
+            if items_r:
+                reg = {"checked": today, "items": items_r}
+                if not fake: dump(REG_CACHE, reg)
         except Exception as e:
-            print("    地方の取引所の探索に失敗（前回の一覧を使います）:", e)
+            print("    地方の取引所の一覧の取得に失敗（前回の一覧を使います）:", e)
     regional = [it for it in reg.get("items", []) if it["code"] not in src.jpx_codes]
     # 米国株（S&P500）
     try:
@@ -60,7 +57,7 @@ def main(fake=False):
     uni = uni + regional + us
     info = {u["code"]: u for u in uni}
     stocks = [u["code"] for u in uni if u["market"] != "ETF"]
-    print(f"    東証 {len(stocks) - len(regional) - len(us)} 社 ・ 地方のみ {len(regional)} 社 ・ 米国 {len(us)} 社")
+    print(f"    東証 {len(stocks) - len(regional) - len(us)} 社 ・ 福証/札証のみ {len(regional)} 社 ・ 米国 {len(us)} 社")
 
     print("2/5 株価")
     items = [info[c] for c in stocks] + ([info[BENCH]] if BENCH in info and BENCH not in stocks else []) \

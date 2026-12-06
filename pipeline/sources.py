@@ -9,7 +9,23 @@ BENCH = "1306"  # TOPIX連動ETF（答え合わせの比較用）
 FX = "_USDJPY"  # ドル円（株価と同じ仕組みで取る）
 SP500_CSV = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
 SSE_LIST = "https://www.sse.or.jp/listing/list"
-REGIONAL = {".N": "名証", ".F": "福証", ".S": "札証"}
+REGIONAL_SUFFIX = {"福証": ".F", "札証": ".S"}
+FSE_SINGLE = "https://www.fse.or.jp/market-info/single-listings/"
+# 公式サイトが読めない時の控え（2026年の公式一覧より。PRO市場は除く）
+REGIONAL_SEED = [
+    ("1771", "日本乾溜工業", "福証"), ("1999", "サイタホールディングス", "福証"), ("231A", "Ｃｒｏｓｓ Ｅホールディングス", "福証"),
+    ("2058", "ヒガシマル", "福証"), ("2919", "マルタイ", "福証"), ("4250", "フロンティア", "福証"), ("4995", "サンケイ化学", "福証"),
+    ("7894", "丸東産業", "福証"), ("5953", "昭和鉄工", "福証"), ("7985", "ネポン", "福証"), ("7851", "カワセコンピュータサプライ", "福証"),
+    ("9035", "第一交通産業", "福証"), ("3824", "メディアファイブ", "福証"), ("4018", "Geolocation Technology", "福証"),
+    ("9407", "ＲＫＢ毎日ホールディングス", "福証"), ("272A", "グリーンクロスホールディングス", "福証"), ("3047", "ＴＲＵＣＫ－ＯＮＥ", "福証"),
+    ("7441", "Ｍｉｓｕｍｉ", "福証"), ("9942", "ジョイフル", "福証"), ("8398", "筑邦銀行", "福証"), ("8554", "南日本銀行", "福証"),
+    ("8559", "豊和銀行", "福証"), ("8560", "宮崎太陽銀行", "福証"), ("2974", "大英産業", "福証"), ("4827", "ビジネス・ワンホールディングス", "福証"),
+    ("242A", "リプライオリティ", "福証"), ("6076", "アメイズ", "福証"), ("9388", "パパネッツ", "福証"),
+    ("1449", "FUJIジャパン", "札証"), ("1832", "北海電工", "札証"), ("2218", "日糧製パン", "札証"), ("9027", "ロジネットジャパン", "札証"),
+    ("9085", "北海道中央バス", "札証"), ("5579", "GSI", "札証"), ("3055", "ほくやく・竹山ホールディングス", "札証"), ("8594", "中道リース", "札証"),
+    ("2172", "インサイト", "札証"), ("3849", "日本テクノ・ラボ", "札証"), ("3977", "フュージョン", "札証"), ("5039", "キットアライブ", "札証"),
+    ("2928", "RIZAPグループ", "札証"), ("2976", "日本グランデ", "札証"), ("2137", "光ハイツ・ヴェラス", "札証"),
+]
 GICS_JA = {"Information Technology": "情報技術", "Health Care": "ヘルスケア", "Financials": "金融",
            "Consumer Discretionary": "一般消費財", "Communication Services": "通信サービス",
            "Industrials": "資本財", "Consumer Staples": "生活必需品", "Energy": "エネルギー",
@@ -63,53 +79,38 @@ class LiveSource:
             raise RuntimeError(f"S&P500 の一覧が少なすぎます（{len(out)}件）")
         return out
 
-    def regional_scan(self, jpx_codes):
-        """東証にない番号を、名証・福証・札証の株価データで探す（月1回ほどで十分）。"""
-        import yfinance as yf
-        cands = [str(n) for n in range(1300, 10000) if str(n) not in jpx_codes]
+    def regional_list(self, jpx_codes):
+        """福証・札証だけに上場している会社（公式サイトの「単独上場会社」）。
+        名証は Yahoo のデータに株価がないため対象外。読めなければ控えの一覧を使う。"""
+        import requests
         found = {}
-        for suf, mk in REGIONAL.items():
-            for i in range(0, len(cands), 200):
-                chunk = [c for c in cands[i:i + 200] if c not in found]
-                if not chunk: continue
-                tick = [c + suf for c in chunk]
-                try:
-                    df = yf.download(tick, period="1mo", interval="1d", group_by="ticker",
-                                     auto_adjust=True, threads=True, progress=False)
-                except Exception as e:  # noqa
-                    print(f"  探索エラー {suf} {i}: {e}"); time.sleep(10); continue
-                for c, t in zip(chunk, tick):
-                    try:
-                        sub = (df[t] if len(tick) > 1 else df).dropna(subset=["Close"])
-                        if len(sub) >= 5:
-                            found[c] = {"code": c, "yf": t, "market": mk}
-                    except Exception:
-                        pass
-                time.sleep(1)
-            print(f"  {mk}：ここまでで {len(found)} 社")
-        return list(found.values())
-
-    def regional_names(self, items):
-        """名前と業種。札証は公式一覧の日本語名、それ以外は Yahoo の情報。"""
-        import requests, yfinance as yf
-        ja = {}
-        try:
+        def add(code, name, mk):
+            if code in jpx_codes or code in found or not name: return
+            found[code] = {"code": code, "name": name.strip(), "market": mk, "yf": code + REGIONAL_SUFFIX[mk],
+                           "sector": "-", "cur": "JPY", "region": "JP"}
+        try:   # 福証：会社ごとに表があり、会社名は画像の alt
+            html = requests.get(FSE_SINGLE, headers=UA, timeout=60).text
+            for tb in re.findall(r"<table.*?</table>", html, flags=re.S):
+                if "PRO" in tb: continue
+                m = re.search(r">\s*([0-9]{3}[0-9A-Z])\s*<", tb); n = re.search(r'alt="([^"]+)"', tb)
+                if m and n: add(m.group(1), n.group(1), "福証")
+        except Exception as e:  # noqa
+            print("  福証の一覧を読めませんでした:", e)
+        try:   # 札証：「単独上場会社」の見出しから「重複上場会社」の前まで（PRO市場は除く）
             html = requests.get(SSE_LIST, headers=UA, timeout=60).text
-            for code, name in re.findall(r"\b([0-9][0-9A-Z]{3})\b[^<]*?</[^>]+>\s*<[^>]*>\s*(?:<a[^>]*>)?\s*([^<]{2,40}?)\s*<", html):
-                ja.setdefault(code, name.strip())
+            a = html.find("単独上場会社"); b = html.find("重複上場会社", a)
+            part = html[a:b if b > a else len(html)]
+            part = part[:part.find("PRO Frontier")] if "PRO Frontier" in part else part
+            for code, name in re.findall(r"([0-9]{3}[0-9A-Z])\s*</[^>]+>.{0,300}?<a[^>]*company[^>]*>([^<]+)</a>", part, flags=re.S):
+                add(code, name, "札証")
         except Exception as e:  # noqa
             print("  札証の一覧を読めませんでした:", e)
-        for it in items:
-            name, sector = ja.get(it["code"]), "-"
-            try:
-                inf = yf.Ticker(it["yf"]).info or {}
-                name = name or inf.get("longName") or inf.get("shortName")
-                sector = YSECTOR_JA.get(inf.get("sector") or "", "-")
-            except Exception:
-                pass
-            it.update({"name": name or it["code"], "sector": sector, "cur": "JPY", "region": "JP"})
-            time.sleep(0.4)
-        return items
+        n_f = sum(1 for v in found.values() if v["market"] == "福証"); n_s = len(found) - n_f
+        print(f"  公式サイトから：福証 {n_f} 社・札証 {n_s} 社")
+        for code, name, mk in REGIONAL_SEED:   # 読めなかった分は控えから補う
+            if (mk == "福証" and n_f < 10) or (mk == "札証" and n_s < 5):
+                add(code, name, mk)
+        return list(found.values())
 
     def prices(self, items, batch=100):
         """items: [{code, yf}] → {code: (closes, volumes, 直近1年の1株配当)} 古い順・約1年分。"""
@@ -204,14 +205,9 @@ class FakeSource:
         return [{"code": f"US{i:02d}", "name": f"Sample US {i:02d} Inc.", "market": "S&P500", "sector": sec[i % len(sec)],
                  "yf": f"US{i:02d}", "cur": "USD", "region": "US"} for i in range(40)]
 
-    def regional_scan(self, jpx_codes):
-        return [{"code": "6076", "yf": "6076.F", "market": "福証"}, {"code": "2218", "yf": "2218.S", "market": "札証"},
-                {"code": "9999", "yf": "9999.N", "market": "名証"}]
-
-    def regional_names(self, items):
-        for it in items:
-            it.update({"name": f"サンプル地方{it['code']}", "sector": "サービス業", "cur": "JPY", "region": "JP"})
-        return items
+    def regional_list(self, jpx_codes):
+        return [{"code": c, "name": f"サンプル地方{c}", "market": mk, "yf": c + REGIONAL_SUFFIX[mk], "sector": "サービス業",
+                 "cur": "JPY", "region": "JP"} for c, mk in [("6076", "福証"), ("2218", "札証"), ("9388", "福証")] if c not in jpx_codes]
 
     def prices(self, items, batch=100):
         out = {}
