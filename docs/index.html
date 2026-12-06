@@ -124,10 +124,11 @@ const isUS = (x) => (x && x.cur) === "USD";
 const money = (v, cur) => cur === "USD" ? "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : price(v) + "円";
 const toYen = (v, cur) => cur === "USD" ? v * D.fx : v;
 const moneyJ = (v, cur) => cur === "USD" ? `${money(v, cur)}<span class="sub">（約${yen(v * D.fx)}円）</span>` : money(v, cur);
+const isRegional = (q) => ["名証", "福証", "札証"].includes(q && q.mk);
 const mkLabel = (q) => q.cur === "USD" ? "米国株" : (["名証", "福証", "札証"].includes(q.mk) ? q.mk + "のみ上場" : "");
 const dyOf = (code) => (D.Q.get(code) || {}).dy || 0;
 const dpsOf = (code) => { const q = D.Q.get(code) || {}; return toYen(q.dps || 0, q.cur); };   // 円換算の1株配当
-const dyTxt = (dy) => !D.hasDiv ? "配当は次の更新で表示" : dy > 0 ? `配当 ${dy.toFixed(1)}%` : "配当なし";
+const dyTxt = (dy, q) => !D.hasDiv ? "配当は次の更新で表示" : (!dy && isRegional(q)) ? "配当データなし" : dy > 0 ? `配当 ${dy.toFixed(1)}%` : "配当なし";
 const verdict = (b) => b >= 70 ? ["買いどき", "b-buy"] : b >= 50 ? ["検討", "b-mid"] : ["待ち", "b-wait"];
 const WHY = ["特に大きな動きはありません。", "最近下がりすぎていて、反発しやすい水準です。", "短期間で上がりすぎ。下がるのを待ちましょう。", "ここ1か月の平均より安くなっています。", "ここ1か月の平均よりかなり高くなっています。", "長い目で見ると下向きの流れです。"];
 function whyText(q) { let t = WHY[q.why] || WHY[0]; if (q.buy >= 70 && q.up === 0) t += " ただし長期では下向きなので、買うなら少しずつ。"; return t; }
@@ -183,7 +184,7 @@ function viewLook() {
   // ① 事業内容
   const ysym = isUS(q) ? q.code : q.code + ({ "名証": ".N", "福証": ".F", "札証": ".S" }[q.mk] || ".T");
   const kabu = isUS(q) ? `https://us.kabutan.jp/stocks/${encodeURIComponent(q.code)}` : `https://kabutan.jp/stock/?code=${encodeURIComponent(q.code)}`;
-  h += sec("① 事業内容", `業種：${esc(q.sector)}。くわしい事業の説明や最新ニュースは、外部サイトで確認できます。<div class="row wrap" style="margin-top:6px"><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="https://finance.yahoo.co.jp/quote/${encodeURIComponent(ysym)}" target="_blank" rel="noopener">Yahoo!ファイナンス</a><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="${kabu}" target="_blank" rel="noopener">株探</a></div>`);
+  h += sec("① 事業内容", `業種：${q.sector && q.sector !== "-" ? esc(q.sector) : "（データなし）"}。くわしい事業の説明や最新ニュースは、外部サイトで確認できます。<div class="row wrap" style="margin-top:6px"><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="https://finance.yahoo.co.jp/quote/${encodeURIComponent(ysym)}" target="_blank" rel="noopener">Yahoo!ファイナンス</a><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="${kabu}" target="_blank" rel="noopener">株探</a></div>`);
   // ② 業績
   let perf;
   if (c.rev && c.rev.length >= 2) {
@@ -198,7 +199,7 @@ function viewLook() {
   chartCur = q.cur;
   h += sec("④ チャート（1年間の株価）", charts ? chartSvg(charts[q.code]) : wait) + `<div class="sub" style="margin-top:4px"><b>今のタイミング：</b>${esc(whyText(q))}（買いどき点 ${q.buy}/100）</div>`;
   // ⑤ 配当・優待
-  const dv = !D.hasDiv ? `次のデータ更新のあとに表示されます。` : q.dps > 0 ? `1株あたり年 <b class="mono">${moneyJ(q.dps, q.cur)}</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">${isUS(q) ? `10株なら年 約${yen(toYen(q.dps, q.cur) * 10)}円（直近1年の実績・税引き前）。米国株の配当は、米国で10%引かれたあと日本でも税金がかかります。` : `100株なら年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）`}</div>` : `直近1年は配当がありませんでした。`;
+  const dv = !D.hasDiv ? `次のデータ更新のあとに表示されます。` : (!q.dps && isRegional(q)) ? `${esc(q.mk)}だけに上場している会社は、配当のデータを自動で取れません。下のリンク先で確認してください。` : q.dps > 0 ? `1株あたり年 <b class="mono">${moneyJ(q.dps, q.cur)}</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">${isUS(q) ? `10株なら年 約${yen(toYen(q.dps, q.cur) * 10)}円（直近1年の実績・税引き前）。米国株の配当は、米国で10%引かれたあと日本でも税金がかかります。` : `100株なら年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）`}</div>` : `直近1年は配当がありませんでした。`;
   h += sec(isUS(q) ? "⑤ 配当" : "⑤ 配当・株主優待", dv + (isUS(q) ? `<div class="sub" style="margin-top:4px">米国の会社には、日本のような株主優待はほとんどありません。</div>` : `<div class="sub" style="margin-top:4px">株主優待は自動で集められないため、<a href="https://finance.yahoo.co.jp/quote/${encodeURIComponent(ysym)}/incentive" target="_blank" rel="noopener">Yahoo!ファイナンスの優待ページ</a>で確認してください。優待は100株以上が条件のことが多いです。</div>`));
   // ⑥ 必要資金
   const lots = isUS(q) ? [[1, "1株"], [10, "10株"], [50, "50株"]] : [[1, "1株"], [10, "10株"], [100, "100株（1単元）"]];
@@ -337,7 +338,7 @@ function viewWatch() {
   h += items.sort((a, b) => b.buy - a.buy).map(q => { const [v, cls] = verdict(q.buy), o = S.open["w" + q.code], p = D.pool.find(x => x.code === q.code);
     return `<div class="card"><div class="row"><div class="grow"><b style="font-size:16px">${esc(q.name)}</b> <span class="mono sub">${esc(q.code)}</span></div><span class="badge ${cls}">${v}</span></div>
     <div class="bar" style="margin:6px 0"><i class="${q.buy < 50 ? "low" : ""}" style="width:${q.buy}%"></i></div>
-    <div>${esc(whyText(q))}</div><div class="mono sub">${money(q.price, q.cur)} <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b> ・ ${dyTxt(q.dy)}${mkLabel(q) ? " ・ " + mkLabel(q) : ""}</div>
+    <div>${esc(whyText(q))}</div><div class="mono sub">${money(q.price, q.cur)} <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b> ・ ${dyTxt(q.dy, q)}${mkLabel(q) ? " ・ " + mkLabel(q) : ""}</div>
     <div class="row"><button class="link" data-act="open" data-k="w${esc(q.code)}" aria-expanded="${!!o}">${o ? "閉じる" : "なぜ？を見る"}</button><span class="grow"></span><button class="link" style="color:var(--sub)" data-act="wdel" data-code="${esc(q.code)}">外す</button></div>
     ${o ? `<div style="background:var(--bg);border-radius:10px;padding:10px;font-size:13px;display:grid;gap:6px"><div><b>買いどき点：${q.buy}/100</b>（70以上で買いどき）</div>
       <div>・ここ2週間の強さ（RSI）：${q.rsi ?? "-"} … ${q.rsi == null ? "データ不足" : q.rsi <= 30 ? "売られすぎ" : q.rsi >= 70 ? "買われすぎ" : "ふつう"}</div>
