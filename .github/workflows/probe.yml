@@ -1,0 +1,30 @@
+name: probe (一時的な確認用)
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q yfinance
+      - name: yfinance で地方の取引所が取れるか
+        run: |
+          python - <<'PY'
+          import yfinance as yf
+          for t in ["6076.F","2919.F","8554.F","2218.S","1449.S","9027.S","2551.N","9402.N","5607.N","7203.N","AAPL","JPY=X"]:
+              try:
+                  h = yf.Ticker(t).history(period="5d")
+                  print("OK" if len(h) else "EMPTY", t, len(h), (round(float(h["Close"].iloc[-1]),2) if len(h) else None))
+              except Exception as e:
+                  print("ERR", t, repr(e)[:150])
+          try:
+              i = yf.Ticker("6076.F").info; print("INFO", i.get("longName"), i.get("shortName"), i.get("sector"), i.get("exchange"))
+          except Exception as e: print("INFOERR", repr(e)[:150])
+          PY
+      - name: 名証の検索ページの作り
+        run: |
+          curl -sL -A "Mozilla/5.0" https://www.nse.or.jp/listing/search/ -o s.html; wc -c s.html
+          grep -io '<form[^>]*>' s.html | head; grep -io '<input[^>]*>' s.html | head -40; grep -io '<script[^>]*src="[^"]*"' s.html | head
+          grep -io '[a-z0-9_/.-]*\.\(json\|php\|csv\|js\)[^"]*' s.html | sort -u | head -40
