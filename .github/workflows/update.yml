@@ -35,4 +35,5 @@ jobs:
           git config user.email "polaris-bot@users.noreply.github.com"
           git add docs/data cache
           git diff --cached --quiet || git commit -m "データ更新 $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')"
-          git push
+          # 実行中に画面の修正などが保存されていても、取り込んでから保存する
+          for i in 1 2 3; do git pull --rebase -X theirs origin main && git push && break; sleep 5; done

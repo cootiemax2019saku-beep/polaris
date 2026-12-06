@@ -120,13 +120,14 @@ def fundamentals_facts(f, price, sector):
     shares = f.get("shares")
     eps = ni[0] / shares if shares else None
     per = price / eps if eps and eps > 0 else None
+    bps = equity / shares if shares and equity and equity > 0 else None
     return {
         "cagr": cagr, "streak": streak, "years": years, "ni": ni[0],
         "ni_growth": ni_growth, "ni_all_pos": all(x > 0 for x in ni),
         "roe": ni[0] / equity if equity > 0 else None,
         "er": equity / assets if assets > 0 else None,
         "netcash": cash - debt, "equity": equity, "ocf": f.get("ocf"),
-        "per": per, "peg": (per / (cagr * 100)) if per and cagr > 0 else None,
+        "per": per, "pbr": price / bps if bps else None, "peg": (per / (cagr * 100)) if per and cagr > 0 else None,
         "financial": sector in FINANCIAL_SECTORS,
     }
 

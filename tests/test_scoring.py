@@ -71,3 +71,7 @@ def test_dividend_yield():
     x = S.price_stats(closes, [1e6] * 60, 30.0)
     assert x["dps"] == 30.0 and abs(x["dy"] - 0.03) < 1e-9
     assert S.price_stats(closes, [1e6] * 60)["dy"] == 0.0
+
+def test_pbr():
+    x = S.fundamentals_facts(fund(), 1000, "サービス業")   # equity 100 / shares 1 → BPS 100
+    assert abs(x["pbr"] - 10.0) < 1e-9

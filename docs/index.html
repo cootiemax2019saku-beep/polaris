@@ -141,38 +141,65 @@ function search(q) {
 const sugg = (list, act) => list.length ? `<div class="sugg card" style="padding:0;overflow:hidden">${list.map(s => `<button data-act="${act}" data-code="${esc(s.code)}"><span class="mono" style="font-weight:600">${esc(s.code)}</span><span class="grow">${esc(s.name)}</span><span class="sub">${price(s.price)}円</span></button>`).join("")}</div>` : "";
 
 // ================= 会社を調べる =================
-let lq = "", look = null, checks = null, checksErr = false;
+let lq = "", look = null, checks = null, charts = null, checksErr = false;
 async function loadChecks() {
   if (checks || checksErr) return;
-  try { const r = await fetch("data/checks.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw 0; checks = await r.json(); }
-  catch (e) { checksErr = true; }
+  const get = async (f) => { const r = await fetch("data/" + f + "?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw 0; return r.json(); };
+  try { checks = await get("checks.json"); } catch (e) { checksErr = true; }
+  try { charts = await get("charts.json"); } catch (e) { charts = {}; }
   render();
 }
+const oku = (v) => v == null ? "-" : (Math.abs(v) >= 10000 ? (v / 10000).toFixed(2) + "兆" : (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1)) + "億") + "円";
+const pct = (a, b) => (a == null || b == null || b <= 0) ? "" : `<span class="${a >= b ? "up" : "down"}">${sign((a / b - 1) * 100, "%")}</span>`;
+function chartSvg(pts) {
+  if (!pts || pts.length < 5) return `<div class="sub">チャートのデータがまだありません。</div>`;
+  const W = 320, H = 90, mn = Math.min(...pts), mx = Math.max(...pts), rg = mx - mn || 1;
+  const xy = pts.map((v, i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - 6 - (v - mn) / rg * (H - 12)).toFixed(1)}`).join(" ");
+  const ch = (pts[pts.length - 1] / pts[0] - 1) * 100, col = ch >= 0 ? "#1A5FD6" : "#C76A12";
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="1年間の株価の動き。${sign(ch, "%")}"><polyline points="${xy}" fill="none" stroke="${col}" stroke-width="2"/></svg>
+    <div class="row sub" style="justify-content:space-between"><span>1年前</span><span>1年の変化 <b class="${ch >= 0 ? "up" : "down"}">${sign(ch, "%")}</b> ・ 高値 ${price(mx)}円 / 安値 ${price(mn)}円</span><span>今</span></div>`;
+}
+const sec = (title, body) => `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>${title}</b><div style="margin-top:4px">${body}</div></div>`;
 function viewLook() {
   let h = `<div class="card"><h2>会社を調べる</h2><label for="lq" class="sub" style="font-weight:400">証券コード（4けた）か会社名を入れてください。勤め先や気になる会社の状況がわかります。</label>
   <input id="lq" type="search" inputmode="search" placeholder="例：7203、トヨタ" value="${esc(lq)}" autocomplete="off" style="margin-top:6px"><div id="lsugg" style="margin-top:6px">${look ? "" : sugg(search(lq), "look")}</div>`;
   const q = look && D.Q.get(look);
   if (!q) return h + `</div>`;
-  const [v, cls] = verdict(q.buy), c = checks && checks[q.code];
+  const [v, cls] = verdict(q.buy), c = (checks && checks[q.code]) || {}, ready = checks || checksErr;
+  const wait = `<div class="sub">${ready ? "決算のチェック待ちです。数日で見られるようになります。" : "読み込んでいます…"}</div>`;
   h += `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px">
-    <div class="row"><div class="grow"><b style="font-size:17px">${esc(q.name)}</b><div class="sub">${esc(q.sector)}</div></div><span class="badge ${cls}">${v}</span></div>
-    <div class="row wrap" style="margin-top:6px">${codeBtn(q.code)}<span class="mono">${price(q.price)}円 <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b></span></div>
-    <div style="margin-top:10px"><b>株価のタイミング：</b>${esc(whyText(q))}<div class="sub">買いどき点 ${q.buy}/100（70以上で買いどき）</div></div>
-    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>配当</b><div>${!D.hasDiv ? `次のデータ更新のあとに表示されます。` : q.dps > 0 ? `1株あたり年 <b class="mono">${price(q.dps)}円</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">100株持つと年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）</div>` : `直近1年は配当がありませんでした。`}</div></div>
-    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>会社の中身（決算）</b>`;
-  if (!checks && !checksErr) h += `<div class="sub">読み込んでいます…</div>`;
-  else if (!c) h += `<div class="sub">${checksErr ? "決算の情報をまだ用意できていません。次の更新後に見られるようになります。" : "株価データがそろっていないため、決算はチェックしていません。"}</div>`;
-  else if (c.st === "m") h += `<div class="note" style="margin-top:6px">${esc(c.why)}ため、Polarisの「選ぶ」の対象外です。株価のタイミングは上のとおり見られます。</div>`;
-  else if (c.st === "n") h += `<div class="sub">決算のチェック待ちです。毎日少しずつ進めているので、数日で見られるようになります。</div>`;
-  else {
-    const sc = c.g != null ? total(c, S.type) : null;
-    h += c.st === "p" ? `<div class="good" style="margin-top:6px">✓ Polarisの候補に入っています（危ない会社チェックと成長チェックに合格）</div>` : `<div class="note" style="margin-top:6px">候補には入っていません。理由：<b>${esc(c.why)}</b></div>`;
-    if (sc != null) h += `<div style="margin-top:8px"><b>会社の点数（${TYPES[S.type].label}）：<span class="mono">${sc}</span>/100</b></div><div style="display:grid;gap:6px;margin-top:6px">${bars(c)}</div>
-      ${(c.reasons || []).length ? `<div style="font-size:13px;margin-top:8px">${c.reasons.map(r => "✓ " + esc(r)).join("<br>")}</div>` : ""}
-      <div style="font-size:13px;color:var(--warn-ink);margin-top:4px"><b>気をつける点：</b>${esc(c.caution)}</div>`;
-  }
+    <div class="row"><div class="grow"><b style="font-size:17px">${esc(q.name)}</b><div class="sub">${esc(q.sector)}${c.mk ? " ・ 東証" + esc(c.mk) : ""}</div></div><span class="badge ${cls}">${v}</span></div>
+    <div class="row wrap" style="margin-top:6px">${codeBtn(q.code)}<span class="mono">${price(q.price)}円 <b class="${q.chg >= 0 ? "up" : "down"}">${sign(q.chg, "%")}</b></span></div>`;
+  // ① 事業内容
+  h += sec("① 事業内容", `業種：${esc(q.sector)}。くわしい事業の説明や最新ニュースは、外部サイトで確認できます。<div class="row wrap" style="margin-top:6px"><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="https://finance.yahoo.co.jp/quote/${encodeURIComponent(q.code)}.T" target="_blank" rel="noopener">Yahoo!ファイナンス</a><a class="btn ghost" style="min-height:40px;display:inline-flex;align-items:center;text-decoration:none" href="https://kabutan.jp/stock/?code=${encodeURIComponent(q.code)}" target="_blank" rel="noopener">株探</a></div>`);
+  // ② 業績
+  let perf;
+  if (c.rev && c.rev.length >= 2) {
+    const lab = ["直近", "1年前", "2年前", "3年前"];
+    perf = `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="sub"><td></td><td style="text-align:right">売上</td><td style="text-align:right">前年比</td><td style="text-align:right">利益</td><td style="text-align:right">前年比</td></tr>${c.rev.map((r, i) => `<tr style="border-top:1px solid var(--line)"><td>${lab[i]}</td><td class="mono" style="text-align:right">${oku(r)}</td><td class="mono" style="text-align:right">${pct(r, c.rev[i + 1])}</td><td class="mono" style="text-align:right">${oku(c.ni[i])}</td><td class="mono" style="text-align:right">${pct(c.ni[i], c.ni[i + 1])}</td></tr>`).join("")}</table><div class="sub">年ごとの決算（連結）。利益は最終利益です。</div>`;
+  } else perf = c.st === "m" ? `<div class="sub">${esc(c.why)}ため、決算は集めていません。</div>` : wait;
+  h += sec("② 業績（売上と利益の伸び）", perf);
+  // ③ 株価指標
+  const ind = (c.per != null || c.pbr != null) ? `<div class="row" style="gap:10px"><div class="grow" style="background:var(--bg);border-radius:10px;padding:8px"><div class="sub">PER（何年分の利益か）</div><b class="mono" style="font-size:18px">${c.per != null ? c.per.toFixed(1) + "倍" : "-"}</b></div><div class="grow" style="background:var(--bg);border-radius:10px;padding:8px"><div class="sub">PBR（会社の純資産の何倍か）</div><b class="mono" style="font-size:18px">${c.pbr != null ? c.pbr.toFixed(2) + "倍" : "-"}</b></div></div><div class="sub" style="margin-top:4px">目安：PERは15倍前後、PBRは1倍がよく使われる基準です。低いほど割安ですが、成長している会社は高くなりがちです。${c.per == null && c.rev ? " PERが「-」なのは赤字のためです。" : ""}</div>` : (c.st === "m" ? `<div class="sub">対象外のため計算していません。</div>` : wait);
+  h += sec("③ 株価指標（PER・PBR）", ind);
+  // ④ チャート
+  h += sec("④ チャート（1年間の株価）", charts ? chartSvg(charts[q.code]) : wait) + `<div class="sub" style="margin-top:4px"><b>今のタイミング：</b>${esc(whyText(q))}（買いどき点 ${q.buy}/100）</div>`;
+  // ⑤ 配当・優待
+  const dv = !D.hasDiv ? `次のデータ更新のあとに表示されます。` : q.dps > 0 ? `1株あたり年 <b class="mono">${price(q.dps)}円</b>（利回り <b class="mono">${q.dy.toFixed(1)}%</b>）<div class="sub">100株なら年 ${yen(q.dps * 100)}円、10株なら年 ${yen(q.dps * 10)}円（直近1年の実績・税引き前）</div>` : `直近1年は配当がありませんでした。`;
+  h += sec("⑤ 配当・株主優待", dv + `<div class="sub" style="margin-top:4px">株主優待は自動で集められないため、<a href="https://finance.yahoo.co.jp/quote/${encodeURIComponent(q.code)}.T/incentive" target="_blank" rel="noopener">Yahoo!ファイナンスの優待ページ</a>で確認してください。優待は100株以上が条件のことが多いです。</div>`);
+  // ⑥ 必要資金
+  h += sec("⑥ 必要なお金", `<div class="row" style="gap:10px">${[[1, "1株"], [10, "10株"], [100, "100株（1単元）"]].map(([n, l]) => `<div class="grow" style="background:var(--bg);border-radius:10px;padding:8px"><div class="sub">${l}</div><b class="mono">${yen(q.price * n)}円</b></div>`).join("")}</div><div class="sub" style="margin-top:4px">ふつうは100株単位で買います。1株から買える証券会社（SBI証券のS株、楽天証券のかぶミニなど）なら1株分のお金で買えます。手数料は別です。</div>`);
+  // 総合
+  let verdictHtml;
+  if (c.st === "p" || (c.st === "r" && c.g != null)) {
+    verdictHtml = (c.st === "p" ? `<div class="good">✓ Polarisの候補に入っています（危ない会社チェックと成長チェックに合格）</div>` : `<div class="note">候補には入っていません。理由：<b>${esc(c.why)}</b></div>`) +
+      `<div style="margin-top:8px"><b>会社の点数（${TYPES[S.type].label}）：<span class="mono">${total(c, S.type)}</span>/100</b></div><div style="display:grid;gap:6px;margin-top:6px">${bars(c)}</div>${(c.reasons || []).length ? `<div style="font-size:13px;margin-top:8px">${c.reasons.map(r => "✓ " + esc(r)).join("<br>")}</div>` : ""}<div style="font-size:13px;color:var(--warn-ink);margin-top:4px"><b>気をつける点：</b>${esc(c.caution)}</div>`;
+  } else if (c.st === "r") verdictHtml = `<div class="note">候補には入っていません。理由：<b>${esc(c.why)}</b></div>`;
+  else if (c.st === "m") verdictHtml = `<div class="note">${esc(c.why)}ため、Polarisの「選ぶ」の対象外です。</div>`;
+  else verdictHtml = wait;
+  h += sec("Polarisの判定", verdictHtml);
   const inW = S.watch.includes(q.code);
-  h += `</div><div class="row" style="margin-top:10px"><button class="btn grow" data-act="wadd" data-code="${esc(q.code)}" ${inW ? "disabled" : ""}>${inW ? "見張り中です" : "「見張る」に追加"}</button><button class="btn ghost" data-act="lclose">閉じる</button></div></div></div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="btn grow" data-act="wadd" data-code="${esc(q.code)}" ${inW ? "disabled" : ""}>${inW ? "見張り中です" : "「見張る」に追加"}</button><button class="btn ghost" data-act="lclose">閉じる</button></div></div></div>`;
   return h;
 }
 

@@ -81,14 +81,18 @@ def main(fake=False):
         st, u = stats[c], info[c]
         x = S.fundamentals_facts(cache[c]["f"] or {}, st["price"], u["sector"])
         ok, why = S.passes_quality_filter(x)
+        f = cache[c]["f"] or {}
+        oku = lambda v: None if v is None else round(v / 1e8, 1)
+        perf = {"rev": [oku(v) for v in (f.get("rev") or [])[:4]], "ni": [oku(v) for v in (f.get("ni") or [])[:4]]}
         if x is None:
-            checks[c] = {"st": "r", "why": why}
+            checks[c] = {"st": "r", "why": why, **perf}
         else:
             sc0 = S.sub_scores(x, st)
             r0, c0 = S.reasons_and_caution(x, st, sc0)
             if not ok:
                 r0 = [t for t in r0 if not t.startswith("売上が年平均")] or r0
-            checks[c] = {"st": "p" if ok else "r", "why": why, **sc0, "reasons": r0, "caution": c0}
+            checks[c] = {"st": "p" if ok else "r", "why": why, **sc0, "reasons": r0, "caution": c0, **perf,
+                         "per": round(x["per"], 1) if x["per"] else None, "pbr": round(x["pbr"], 2) if x["pbr"] else None}
         if not ok:
             reject[why] = reject.get(why, 0) + 1; continue
         sc = S.sub_scores(x, st)
@@ -113,7 +117,17 @@ def main(fake=False):
                      st["dps"], round(st["dy"] * 100, 2)])
     dump(OUT / "quotes.json", {"cols": ["code", "name", "sector", "price", "chg", "rsi", "d25", "up", "buy", "why", "dps", "dy"], "rows": rows})
     dump(OUT / "picks.json", pool)
+    for c, v in checks.items():
+        v["mk"] = info[c]["market"]
     dump(OUT / "checks.json", checks)
+    # 1年チャート（週1点・約52点）
+    charts = {}
+    for c in stocks:
+        if c in px and len(px[c][0]) >= 20:
+            cl = px[c][0]
+            pts = cl[::-1][::5][::-1]
+            charts[c] = [round(v) if v >= 100 else round(v, 1) for v in pts]
+    dump(OUT / "charts.json", charts)
 
     # 答え合わせ：毎月最初の更新で、その月の上位5社（成長重視）と株価を記録しておく
     hist = [] if fake else load(OUT / "history.json", [])
